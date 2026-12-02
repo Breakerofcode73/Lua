@@ -1,0 +1,1 @@
+--lua-desync=fake:blob=fake_quic_retry:repeats=2
