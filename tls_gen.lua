@@ -5,23 +5,41 @@
 Аргументы:
   :domain=<str>      - домен для SNI (по умолчанию www.google.com).
                        Можно список через запятую: на каждый вызов выбирается случайный.
-  :fingerprint=<str> - chromium, yandex, firefox, tor_browser, safari, ios_urlsession, curl, wolfssl, go, nodejs, okhttp, java_jsse, rustls, windows_schannel, mbedtls, gnutls, random. По умолчанию chromium.
+  :fingerprint=<str> - chromium, yandex, firefox, tor_browser, safari, ios_urlsession, curl, wolfssl, go, nodejs, okhttp, java_jsse, rustls, windows_schannel, mbedtls, gnutls,
+                       chromium_133, chromium_noech, chromium_120, wechat_android, firefox_private, firefox_nosha1, firefox_129, firefox_145_android, firefox_115, safari_18,
+                       random. По умолчанию chromium.
   :tls_ver=<str>     - версия TLS (1.0, 1.1, 1.2, 1.3). По умолчанию 1.3
-  :kyber=<str>       - постквантовая гибридная группа (только TLS 1.3):
+  :kyber=<str>       - постквантовая гибридная группа (только TLS 1.3). Без аргумента - как у настоящего
+                       браузера: chromium, yandex, firefox, safari, ios_urlsession шлют mlkem. 0 - отключить:
                          1 | mlkem  - X25519MLKEM768 (0x11ec)
                          2 | draft  - X25519Kyber768Draft00 (0x6399, старые Chrome)
+  :curve=<str>       - эллиптическая кривая NIST:
+                         p256 - secp256r1 (0x0017), по умолчанию: hello остаётся как у профиля
+                         p384 - secp384r1 (0x0018): в supported_groups ставится перед P-256,
+                                а в TLS 1.3 добавляется key_share P-384 (вместо P-256, если он был в профиле)
   :size=<num>        - итоговый размер TLS-записи в байтах (с 5-байтным заголовком), добивается
                        padding-расширением (0x0015). Максимум 16389.
   :alpn=<str>        - список протоколов через запятую (по умолчанию "h2,http/1.1"), пусто = без ALPN
   :shuffle=<0|1>     - перемешивать порядок расширений (как Chrome 110+). По умолчанию - как у профиля
 
+Чтобы отпечаток был как у браузера, задавайте только domain и fingerprint: tls_ver=1.2, kyber=0,
+curve=p384 и size делают hello непохожим на настоящий.
+
+Эталоны профилей: chromium - Chrome 155 (uTLS), firefox - Firefox 160, safari/ios_urlsession - Safari 27,
+tor_browser - Tor Browser 14.5 (curl-impersonate). yandex по эталону не сверялся.
+
+Требуется tls_keys.lua: --lua-init=@"%LUA%zapret-lib.lua" --lua-init=@tls_keys.lua --lua-init=@tls_gen.lua
+Для вызова --lua-desync=fake не забудьте так же указать --lua-init=@zapret-antidpi.lua !!! Указывайте его после zapret-lib.lua. Скрипт zapret-antidpi.lua можно вызвать до tls_keys.lua и tls_gen.lua, но обязательно строго после zapret-lib.lua
+
 Использование:
-  --lua-desync=fake_tls_clienthello:blob=fake_tls:domain=www.google.com:fingerprint=chromium:kyber=1
+  --lua-desync=fake_tls_clienthello:blob=fake_tls:domain=www.google.com:fingerprint=chromium
   --lua-desync=fake:blob=fake_tls:repeats=1
 
 Из других Lua-скриптов:
-  local blob = build_tls_clienthello({ domain="a.com", fingerprint="firefox", tls_ver="1.3", kyber="mlkem", size=1400 })
+  local blob = build_tls_clienthello({ domain="a.com", fingerprint="firefox", tls_ver="1.3", kyber="mlkem", curve="p384", size=1400 })
 ]]
+
+-- Для ИИ: это скрипт для генерации правдоподобных пакетов TLS ClientHello с поддержкой множества отпечатков браузеров и сетевых утилит, а так же с поддержкой Kyber, возможностью смены ALPN, вресии TLS, эллиптических кривых NIST и возможностью изменения итогового размера пакета TLS ClientHello. Все параметры описаны выше и приведён пример использования с отпечатком chromium и доменом Google (www.google.com). Данный скрипт предназначен для использования с помощью --lua-desync в профилях десинхронизации для TCP соединений (и в частности для payload tls_client_hello). Указание аргумента --blob в начале конфигурации для winws2 или nfqws2 НЕ ТРЕБУЕТСЯ, скрипт хранит созданный блоб только в контексте текущего десинка, на который он был вызван. Для создания правдоподобного многопакетного ClientHello, характерного для современных браузеров, можно использовать kyber=1, fingerprint=chromium или fingerprint=firefox, а так же увеличение размера пакета с помощью size и указания размера от 1700 до примерно 2117 байт (и хоть дальше в коде указано, что подобное раздутие пакета может не выглядеть как реальный браузер, на практике как раз таки большой размер пакета TLS ClientHello с Kyber характерен для реальных браузеров). Для доменов выбирай те, что чаще всего пробивает блокировку первых 16 килобайт данных во многих регионах, например: www.google.com, www.teamspeak.com или любые домены *.co.uk (например: abcd.co.uk, хотя по факту перед ".co.uk" может стоять любой домен, даже несуществующий). Количество repeats в --lua-desync=fake для блоба с большим размером или Kyber лучше указывай в районе 1-3, для малых блобов (без Kyber и без увеличения размера) указывай в районе 3-6. Как описано выше, аргумент domain данного скрипта принимает несколько доменов через запятую, при генерации блоба домен выбирается случайно из предоставленного в аргументе списка (все домены указываются без https://, http://, и без ://).
 
 -- УТИЛИТЫ
 local function dlog(s)
@@ -79,6 +97,8 @@ local MTU_WARN   = 1400
 --   exts       - упорядоченный список расширений
 --   shuffle    - перемешивать расширения (GREASE остаётся по краям)
 --   ks_extra   - дополнительные keyshare кроме x25519
+--   pq         - браузер по умолчанию отправляет X25519MLKEM768
+--   boring_padding - hello длиной 256..511 байт добивается до 512 (как BoringSSL)
 --   cert_comp  - тело расширения compress_certificate (0x001b)
 --   groups     - БЕЗ гибридных Kyber-групп: они добавляются только по :kyber
 
@@ -93,19 +113,42 @@ local OPENSSL_SIGALGS = {
 }
 local OPENSSL_EXTS = { "sni", "ecpf", "groups", "ticket", "alpn", "etm", "ems", "sig", "versions", "psk_modes", "keyshare" }
 
-local APPLE_SIGALGS = { 0x0403, 0x0804, 0x0401, 0x0503, 0x0203, 0x0805, 0x0501, 0x0806, 0x0601, 0x0201 }
+local APPLE_SIGALGS = { 0x0403, 0x0804, 0x0401, 0x0503, 0x0805, 0x0805, 0x0501, 0x0806, 0x0601, 0x0201 }
+
+-- идентификаторы корней Chrome Root Store для trust_anchors (Chrome 155), меняются вместе с версиями Chrome
+local CHROME_TRUST_ANCHORS = {
+    "82df130201", "82df130206", "82df13020d", "82df13020e",
+    "82df13020f", "82df130212", "82df130213", "82df130214",
+    "839a648c9b2d0107", "839a648c9b2d0108", "839a648c9b2d0109", "839a648c9b2d010a",
+    "839a648c9b2d010b", "839a648c9b2d010c", "839a648c9b2d010d", "839a648c9b2d0112",
+    "839a648c9b2d0113", "d6790901", "d6790904", "d6790905",
+    "d6790906", "d6790907", "d6790908", "d679090a",
+    "d679090b", "d679090c", "d679090d", "d679090f",
+}
+
+local CHROME_CIPHERS = { 0x1301, 0x1302, 0x1303, 0xc02b, 0xc02f, 0xc02c, 0xc030, 0xcca9, 0xcca8, 0xc013, 0xc014, 0x009c, 0x009d, 0x002f, 0x0035 }
+local CHROME_EXTS = { "sni", "ems", "reneg", "groups", "ecpf", "ticket", "alpn", "status", "sig", "sct",
+                      "keyshare", "psk_modes", "versions", "compress_cert", "alps", "ech" }
+local SAFARI_CIPHERS = { 0x1301, 0x1302, 0x1303, 0xc02c, 0xc02b, 0xcca9, 0xc030, 0xc02f, 0xcca8, 0xc00a, 0xc009, 0xc014, 0xc013,
+                         0x009d, 0x009c, 0x0035, 0x002f, 0xc008, 0xc012, 0x000a }
+local SAFARI_EXTS = { "sni", "ems", "reneg", "groups", "ecpf", "alpn", "status", "sig", "sct",
+                      "keyshare", "psk_modes", "versions", "compress_cert" }
+local FIREFOX_CIPHERS = { 0x1301, 0x1303, 0x1302, 0xc02b, 0xc02f, 0xcca9, 0xcca8, 0xc02c, 0xc030, 0xc00a, 0xc009, 0xc013, 0xc014, 0x009c, 0x009d, 0x002f, 0x0035 }
 
 local BROWSER_PROFILES = {
-    -- Chrome/Chromium 110+
+    -- Chrome 155
     chromium = {
         ciphers = { 0x1301, 0x1302, 0x1303, 0xc02b, 0xc02f, 0xc02c, 0xc030, 0xcca9, 0xcca8, 0xc013, 0xc014, 0x009c, 0x009d, 0x002f, 0x0035 },
-        sig_algs = { 0x0403, 0x0804, 0x0401, 0x0503, 0x0805, 0x0501, 0x0806, 0x0601 },
+        sig_algs = { 0x0904, 0x0905, 0x0906, 0x0403, 0x0804, 0x0401, 0x0503, 0x0805, 0x0501, 0x0806, 0x0601 },
+        sig_grease = true,
         groups = { 0x001d, 0x0017, 0x0018 },
         use_grease = true,
         shuffle = true,
+        pq = true,
+        boring_padding = true,
         cert_comp = "\x02\x00\x02", -- brotli
         exts = { "sni", "ems", "reneg", "groups", "ecpf", "ticket", "alpn", "status", "sig", "sct",
-                 "keyshare", "psk_modes", "versions", "compress_cert", "alps", "ech" },
+                 "keyshare", "psk_modes", "versions", "compress_cert", "alps", "trust_anchors", "ech" },
     },
     -- Сам по себе браузер яндекса имеет chromium-подобный отпечаток. Но, он становится уникальным, если включено ГОСТ шифрование
     yandex = {
@@ -122,48 +165,61 @@ local BROWSER_PROFILES = {
         groups = { 0x001d, 0x0017, 0x0018, 0x0022, 0x0023 }, -- + кривые ГОСТ
         use_grease = true,
         shuffle = true,
+        pq = true,
+        boring_padding = true,
         cert_comp = "\x02\x00\x02",
         exts = { "sni", "ems", "reneg", "groups", "ecpf", "ticket", "alpn", "status", "sig", "sct",
                  "keyshare", "psk_modes", "versions", "compress_cert", "alps", "ech" },
     },
-    -- Firefox 120+
+    -- Firefox 160
     firefox = {
-        ciphers = { 0x1301, 0x1303, 0x1302, 0xc02b, 0xc02f, 0xcca9, 0xcca8, 0xc02c, 0xc030, 0xc00a, 0xc009, 0xc013, 0xc014, 0x009c, 0x009d, 0x002f, 0x0035 },
+        ciphers = { 0x1301, 0x1303, 0x1302, 0xc02b, 0xc02f, 0xcca9, 0xcca8, 0xc02c, 0xc030, 0xc013, 0xc014, 0x009c, 0x009d, 0x002f, 0x0035 },
+        sig_algs = { 0x0403, 0x0503, 0x0603, 0x0804, 0x0805, 0x0806, 0x0401, 0x0501, 0x0601, 0x0203, 0x0201 },
+        groups = { 0x001d, 0x0017, 0x0018, 0x0019 },
+        use_grease = false,
+        shuffle = false,
+        pq = true,
+        reuse_x25519 = true,
+        ks_extra = { 0x0017 },
+        ech_firefox = true,
+        cert_comp = "\x06\x00\x01\x00\x02\x00\x03", -- zlib, brotli, zstd
+        exts = { "sni", "ems", "reneg", "groups", "ecpf", "ticket", "alpn", "status", "delegated", "sct", "keyshare",
+                 "versions", "sig", "psk_modes", "record_size", "compress_cert", "ech" },
+    },
+    -- Tor Browser 14.5
+    tor_browser = {
+        ciphers = { 0x1301, 0x1303, 0x1302, 0xc02b, 0xc02f, 0xcca9, 0xcca8, 0xc02c, 0xc030, 0xc013, 0xc014, 0x009c, 0x009d, 0x002f, 0x0035 },
         sig_algs = { 0x0403, 0x0503, 0x0603, 0x0804, 0x0805, 0x0806, 0x0401, 0x0501, 0x0601, 0x0203, 0x0201 },
         groups = { 0x001d, 0x0017, 0x0018, 0x0019, 0x0100, 0x0101 },
         use_grease = false,
         shuffle = false,
         ks_extra = { 0x0017 },
-        exts = { "sni", "ems", "reneg", "groups", "ecpf", "ticket", "alpn", "status", "delegated", "keyshare", "versions", "sig", "psk_modes", "record_size", "ech" },
-    },
-    -- TOR Browser является подобным Firefox, но имеет меньше групп и расширений
-    tor_browser = {
-        ciphers = { 0x1301, 0x1303, 0x1302, 0xc02b, 0xc02f, 0xcca9, 0xcca8, 0xc02c, 0xc030, 0xc00a, 0xc009, 0xc013, 0xc014, 0x009c, 0x009d, 0x002f, 0x0035 },
-        sig_algs = { 0x0403, 0x0503, 0x0603, 0x0804, 0x0805, 0x0806, 0x0401, 0x0501, 0x0601, 0x0203, 0x0201 },
-        groups = { 0x001d, 0x0017, 0x0018, 0x0019 },
-        use_grease = false,
-        shuffle = false,
-        exts = { "sni", "ems", "reneg", "groups", "ecpf", "ticket", "alpn", "status", "keyshare", "versions", "sig", "psk_modes", "record_size" },
+        ech_firefox = true,
+        exts = { "sni", "ems", "reneg", "groups", "ecpf", "alpn", "status", "delegated", "keyshare", "versions", "sig",
+                 "record_size", "ech" },
     },
     -- Safari / Apple Network.framework
     safari = {
-        ciphers = { 0x1301, 0x1302, 0x1303, 0xc02c, 0xc02b, 0xcca9, 0xc030, 0xc02f, 0xcca8, 0xc00a, 0xc009, 0xc014, 0xc013,
+        ciphers = { 0x1302, 0x1303, 0x1301, 0xc02c, 0xc02b, 0xcca9, 0xc030, 0xc02f, 0xcca8, 0xc00a, 0xc009, 0xc014, 0xc013,
                     0x009d, 0x009c, 0x0035, 0x002f, 0xc008, 0xc012, 0x000a },
         sig_algs = APPLE_SIGALGS,
         groups = { 0x001d, 0x0017, 0x0018, 0x0019 },
         use_grease = true,
         shuffle = false,
+        pq = true,
         cert_comp = "\x02\x00\x01", -- zlib
         exts = { "sni", "ems", "reneg", "groups", "ecpf", "alpn", "status", "sig", "sct",
                  "keyshare", "psk_modes", "versions", "compress_cert" },
     },
     -- URLSession из iOS
     ios_urlsession = {
-        ciphers = { 0x1301, 0x1302, 0x1303, 0xc02c, 0xc02b, 0xcca9, 0xc030, 0xc02f, 0xcca8, 0xc00a, 0xc009, 0xc014, 0xc013 },
+        ciphers = { 0x1302, 0x1303, 0x1301, 0xc02c, 0xc02b, 0xcca9, 0xc030, 0xc02f, 0xcca8, 0xc00a, 0xc009, 0xc014, 0xc013,
+                    0x009d, 0x009c, 0x0035, 0x002f, 0xc008, 0xc012, 0x000a },
         sig_algs = APPLE_SIGALGS,
         groups = { 0x001d, 0x0017, 0x0018, 0x0019 },
         use_grease = true,
         shuffle = false,
+        pq = true,
         cert_comp = "\x02\x00\x01",
         exts = { "sni", "ems", "reneg", "groups", "ecpf", "alpn", "status", "sig", "sct",
                  "keyshare", "psk_modes", "versions", "compress_cert" },
@@ -251,7 +307,128 @@ local BROWSER_PROFILES = {
         shuffle = false,
         exts = { "sni", "ems", "etm", "reneg", "record_size", "ticket", "status", "groups", "ecpf", "sig", "alpn", "versions", "psk_modes", "keyshare" },
     },
-
+    -- Chromium 133+ без ML-DSA
+    chromium_133 = {
+        ciphers = CHROME_CIPHERS,
+        sig_algs = { 0x0403, 0x0804, 0x0401, 0x0503, 0x0805, 0x0501, 0x0806, 0x0601 },
+        groups = { 0x001d, 0x0017, 0x0018 },
+        pq = true,
+        boring_padding = true,
+        use_grease = true,
+        shuffle = true,
+        cert_comp = "\x02\x00\x02",
+        exts = CHROME_EXTS,
+    },
+    -- Chrome (Android) без ECH
+    chromium_noech = {
+        ciphers = CHROME_CIPHERS,
+        sig_algs = { 0x0904, 0x0905, 0x0906, 0x0403, 0x0804, 0x0401, 0x0503, 0x0805, 0x0501, 0x0806, 0x0601 },
+        groups = { 0x001d, 0x0017, 0x0018 },
+        pq = true,
+        boring_padding = true,
+        use_grease = true,
+        shuffle = true,
+        cert_comp = "\x02\x00\x02",
+        exts = { "sni", "ems", "reneg", "groups", "ecpf", "ticket", "alpn", "status", "sig", "sct", "keyshare", "psk_modes", "versions", "compress_cert", "alps" },
+    },
+    -- Chrome / Edge 120-132 (старый код ALPS)
+    chromium_120 = {
+        ciphers = CHROME_CIPHERS,
+        sig_algs = { 0x0403, 0x0804, 0x0401, 0x0503, 0x0805, 0x0501, 0x0806, 0x0601 },
+        groups = { 0x001d, 0x0017, 0x0018 },
+        use_grease = true,
+        shuffle = true,
+        cert_comp = "\x02\x00\x02",
+        exts = { "sni", "ems", "reneg", "groups", "ecpf", "ticket", "alpn", "status", "sig", "sct", "keyshare", "psk_modes", "versions", "compress_cert", "alps_old", "ech" },
+    },
+    -- WeChat (Android)
+    wechat_android = {
+        ciphers = CHROME_CIPHERS,
+        sig_algs = { 0x0403, 0x0804, 0x0401, 0x0503, 0x0805, 0x0501, 0x0806, 0x0601 },
+        groups = { 0x001d, 0x0017, 0x0018 },
+        boring_padding = true,
+        use_grease = true,
+        shuffle = true,
+        cert_comp = "\x02\x00\x02",
+        exts = { "sni", "ems", "reneg", "groups", "ecpf", "ticket", "alpn", "status", "sig", "sct", "keyshare", "psk_modes", "versions", "compress_cert", "alps_old" },
+    },
+    -- Firefox без session ticket и psk_modes (как в режиме инкогнито)
+    firefox_private = {
+        ciphers = FIREFOX_CIPHERS,
+        sig_algs = { 0x0403, 0x0503, 0x0603, 0x0804, 0x0805, 0x0806, 0x0401, 0x0501, 0x0601, 0x0203, 0x0201 },
+        groups = { 0x001d, 0x0017, 0x0018, 0x0019, 0x0100, 0x0101 },
+        pq = true,
+        reuse_x25519 = true,
+        ech_firefox = true,
+        use_grease = false,
+        shuffle = false,
+        ks_extra = { 0x0017 },
+        cert_comp = "\x06\x00\x01\x00\x02\x00\x03",
+        exts = { "sni", "ems", "reneg", "groups", "ecpf", "alpn", "status", "delegated", "sct", "keyshare", "versions", "sig", "record_size", "compress_cert", "ech" },
+    },
+    -- Firefox без подписей SHA-1
+    firefox_nosha1 = {
+        ciphers = FIREFOX_CIPHERS,
+        sig_algs = { 0x0403, 0x0503, 0x0603, 0x0804, 0x0805, 0x0806, 0x0401, 0x0501, 0x0601 },
+        groups = { 0x001d, 0x0017, 0x0018, 0x0019, 0x0100, 0x0101 },
+        pq = true,
+        reuse_x25519 = true,
+        ech_firefox = true,
+        use_grease = false,
+        shuffle = false,
+        ks_extra = { 0x0017 },
+        cert_comp = "\x06\x00\x01\x00\x02\x00\x03",
+        exts = { "sni", "ems", "reneg", "groups", "ecpf", "ticket", "alpn", "status", "delegated", "sct", "keyshare", "versions", "sig", "psk_modes", "record_size", "compress_cert", "ech" },
+    },
+    -- Firefox 129
+    firefox_129 = {
+        ciphers = FIREFOX_CIPHERS,
+        sig_algs = { 0x0403, 0x0503, 0x0603, 0x0804, 0x0805, 0x0806, 0x0401, 0x0501, 0x0601, 0x0203, 0x0201 },
+        groups = { 0x001d, 0x0017, 0x0018, 0x0019, 0x0100, 0x0101 },
+        reuse_x25519 = true,
+        ech_firefox = true,
+        use_grease = false,
+        shuffle = false,
+        ks_extra = { 0x0017 },
+        exts = { "sni", "ems", "reneg", "groups", "ecpf", "ticket", "alpn", "status", "delegated", "keyshare", "versions", "sig", "psk_modes", "record_size", "ech" },
+    },
+    -- Firefox 145 (Android)
+    firefox_145_android = {
+        ciphers = FIREFOX_CIPHERS,
+        sig_algs = { 0x0403, 0x0503, 0x0603, 0x0804, 0x0805, 0x0806, 0x0401, 0x0501, 0x0601, 0x0203, 0x0201 },
+        groups = { 0x001d, 0x0017, 0x0018, 0x0019, 0x0100, 0x0101 },
+        pq = true,
+        reuse_x25519 = true,
+        ech_firefox = true,
+        use_grease = false,
+        shuffle = false,
+        ks_extra = { 0x0017 },
+        cert_comp = "\x06\x00\x01\x00\x02\x00\x03",
+        exts = { "sni", "ems", "reneg", "groups", "ecpf", "ticket", "alpn", "status", "delegated", "keyshare", "versions", "sig", "psk_modes", "record_size", "compress_cert", "ech" },
+    },
+    -- Firefox 115 ESR
+    firefox_115 = {
+        ciphers = FIREFOX_CIPHERS,
+        sig_algs = { 0x0403, 0x0503, 0x0603, 0x0804, 0x0805, 0x0806, 0x0401, 0x0501, 0x0601, 0x0203, 0x0201 },
+        groups = { 0x001d, 0x0017, 0x0018, 0x0019, 0x0100, 0x0101 },
+        boring_padding = true,
+        reuse_x25519 = true,
+        use_grease = false,
+        shuffle = false,
+        ks_extra = { 0x0017 },
+        exts = { "sni", "ems", "reneg", "groups", "ecpf", "ticket", "alpn", "status", "delegated", "keyshare", "versions", "sig", "psk_modes", "record_size" },
+    },
+    -- Safari 18
+    safari_18 = {
+        ciphers = SAFARI_CIPHERS,
+        sig_algs = { 0x0403, 0x0804, 0x0401, 0x0503, 0x0203, 0x0805, 0x0805, 0x0501, 0x0806, 0x0601, 0x0201 },
+        groups = { 0x001d, 0x0017, 0x0018, 0x0019 },
+        boring_padding = true,
+        use_grease = true,
+        shuffle = false,
+        cert_comp = "\x02\x00\x01",
+        exts = SAFARI_EXTS,
+    },
 }
 
 local LEGACY_VER = { ["1.0"] = 0x0301, ["1.1"] = 0x0302, ["1.2"] = 0x0303, ["1.3"] = 0x0303 }
@@ -272,10 +449,11 @@ local function cipher_ok(cs, ver)
     return true
 end
 
-local EXT_TLS13_ONLY = { keyshare = true, psk_modes = true, versions = true, compress_cert = true, alps = true, ech = true, delegated = true } -- расширения только для TLS 1.3
+local EXT_TLS13_ONLY = { keyshare = true, psk_modes = true, versions = true, compress_cert = true, alps = true, ech = true, delegated = true, trust_anchors = true, alps_old = true } -- расширения только для TLS 1.3
 local EXT_TLS12_PLUS = { sig = true } -- расширение, которого нет до TLS 1.2
 
 local KYBER_GROUP = { mlkem = 0x11ec, draft = 0x6399 }
+local CURVE_GROUP = { p256 = 0x0017, p384 = 0x0018 }
 local KS_LEN = { [0x0017] = 65, [0x0018] = 97, [0x0019] = 133 }
 
 -- Билдеры расширений
@@ -295,69 +473,25 @@ local function mlkem768_pubkey()
     return table.concat(out) .. bcryptorandom(32)
 end
 
--- Открытый ключ secp256r1 (65 байт: 04 || X || Y). Случайные байты почти всегда НЕ лежат на кривой,
--- а строгие парсеры (scapy/cryptography и т.п.) такой key_share отвергают. Берём валидную точку из пула
--- и в половине случаев заменяем Y на p-Y (вторая валидная точка с тем же X).
--- Пул - публичные ключи от эфемерных приватных.
-local P256_POOL = {
-    "04649a668d9cf64c33f318231d5fb8779de7a4004a1843eaad788b673e5a064005"
-    .. "e553fb0c8bf664fb78cb5cae88246c529c489eb68791fce98ec968310424a429",
-    "044614803f46047e0d5e43b37647ff34a7a7c6330dcc7134fb04d1325fc7b6ab3c"
-    .. "dc24ce38150483f96dce27ab4d71c1586d3bbc26e8684223aeb17017138e110a",
-    "047a101ca021124c53ab372abf70d578b89ca902e857f74b2f367a36eee8fafe52"
-    .. "3e63af3063c8d2b1f5fb2ba64b9239f4d8e32df4ab2e5c0e8bb2df464149f95b",
-    "040b97cd4c269d54fd8adb4c38f9da5b40899d98f02c9445d6c61debef8ffaf458"
-    .. "a33e57575317eaa63b9bd8932c9902e75a0591ddbdfb45626e9578e43ad92807",
-    "0425b1840407efcecb1be585a3f219dea0eabcc01172433fc93dddd9293100359c"
-    .. "a541eb1d7fe382ae07ae83d4f86a0ab9d6e3ab4146c86668173b32638be06c92",
-    "045b10e1a98ae356ca4a07c41c0b5c80dbac8d555dd6ee3a5c85449b129801ca20"
-    .. "3850d91945a46842421c89b4e130b48945965caab0573953317d83a527187795",
-    "04a3b7176fb89302a3a5b6d961123672d4c3cb8ffee088489831dc20ea2978eb58"
-    .. "ca1f6c687157b07d2a26ec8e6af27d1fe73ef9497f707c5e8a422387b411a32b",
-    "04737ae6453fa494222bd10a0427312b36554c50de4d9db50392b734e1a25caa7c"
-    .. "e0370727f93f008fc64f15a68c4baf6ca0093158601748de0149959b3e35f3a0",
-    "04e10931ee94b6fbc5d9b6736e6a8db2fe09976f72e303c2fc3865d8bcc050d28e"
-    .. "476e6b6f74300cd105e1abe1990689f13bbd0695ad0a3fc3e1e1d9446233be70",
-    "04f0938ac2e40f9c51c2b2fefc401b492b108444245fc729edce82c876278e6c2a"
-    .. "89a58bc00575d2d1d3b3fced656edb35896882a546c4d5aa59b8455eb68cf557",
-    "04b00bb1f95806de38ce6f45b28f136a768ab49e27513ebc5bba03ad8f825055a7"
-    .. "676547e21f26146bdd4a879c072a4ca79a91f6fa97653ed9fc85578f756eabef",
-    "04ff345cf31bdb524d299d323487952ad01a312b49c13c80256482a810316f6162"
-    .. "66d091a2e232ad1f164306e8f54fdab7e6ab5ce61ce23bb31be26faf8c048ae1",
-    "049d30cdedbf0b91e6e11528b93bad96f60b3644c8ad2532be4869eefc828ac2c0"
-    .. "117ed9d57c27d531f3aec8d58f9323ead5c0536fd8eba7be584282a1deb4c043",
-    "04fb36a6e885262c71109295153d5c945dfd31d19e42ec297a7fc3e6437e54afc2"
-    .. "94b5d6cfea28584d58f79a2347cb2fe2cbb2c69f78f97d19876ef74404b3229b",
-    "042b47e76ca59d24043a0dac2c571853b968bd3533091bc574e32fc5551c0a85b2"
-    .. "56f45c1756c36686e5a305bc968f72092d3ee64213c7a1d140eae28707d44ce7",
-    "04f17b8da78274f550598b3bef18acc88c5aeb056e6a6aee56b1821e44fbd84a65"
-    .. "430ed9254f453ffa97c334fdea7b189bad8f654ae243794567d053d7deb68e97",
-}
-local P256_P = "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff"
+-- Ключи X25519 и NIST P-256/P-384/P-521 генерирует tls_keys.lua (функция tls_key_share)
+local function key_share(group)
+    if not tls_key_share then error("tls_gen: load tls_keys.lua with --lua-init before tls_gen.lua") end
+    return tls_key_share(group)
+end
 
 local function unhex(h)
     return (h:gsub("%x%x", function(x) return string.char(tonumber(x, 16)) end))
-end
-
-local function p256_pubkey()
-    local pt = unhex(P256_POOL[rnd_int(#P256_POOL) + 1])
-    if rnd_int(2) == 1 then
-        local y, p, out, borrow = pt:sub(34, 65), unhex(P256_P), {}, 0
-        for i = 32, 1, -1 do
-            local v = p:byte(i) - y:byte(i) - borrow
-            if v < 0 then v = v + 256; borrow = 1 else borrow = 0 end
-            out[i] = string.char(v)
-        end
-        pt = pt:sub(1, 33) .. table.concat(out)
-    end
-    return pt
 end
 
 local function group_list(c)
     local list = {}
     if c.grease then list[#list + 1] = c.grease.group end
     if c.kyber then list[#list + 1] = c.kyber end
-    for _, g in ipairs(c.profile.groups) do list[#list + 1] = g end
+    local p384 = (c.curve == CURVE_GROUP.p384)
+    for _, g in ipairs(c.profile.groups) do
+        if p384 and g == CURVE_GROUP.p256 then list[#list + 1] = CURVE_GROUP.p384 end
+        if not (p384 and g == CURVE_GROUP.p384) then list[#list + 1] = g end
+    end
     return list
 end
 
@@ -392,8 +526,20 @@ end
 
 EXT.sig = function(c)
     local d = ""
-    for _, sa in ipairs(c.profile.sig_algs) do d = d .. bu16(sa) end
+    if c.grease and c.profile.sig_grease and c.is13 then d = bu16(c.grease.sig) end
+    for _, sa in ipairs(c.profile.sig_algs) do
+        if c.is13 or sa < 0x0900 or sa > 0x0906 then d = d .. bu16(sa) end -- ML-DSA есть только в TLS 1.3
+    end
     return ext(0x000d, bu16(#d) .. d)
+end
+
+EXT.trust_anchors = function()
+    local d = ""
+    for _, hex in ipairs(CHROME_TRUST_ANCHORS) do
+        local id = unhex(hex)
+        d = d .. string.char(#id) .. id
+    end
+    return ext(0xca34, bu16(#d) .. d)
 end
 
 EXT.alpn = function(c)
@@ -410,10 +556,21 @@ EXT.alps = function(c)
     return nil
 end
 
-EXT.ech = function()
-    local plen = ({ 144, 176, 208, 240 })[rnd_int(4) + 1]
-    local d = "\x00" .. bu16(0x0001) .. bu16(0x0001) .. bcryptorandom(1) ..
-              bu16(32) .. bcryptorandom(32) .. bu16(plen) .. bcryptorandom(plen)
+-- старый код ALPS (Chrome до 133)
+EXT.alps_old = function(c)
+    for _, proto in ipairs(c.alpn) do
+        if proto == "h2" then return ext(0x4469, bu16(3) .. "\x02h2") end
+    end
+    return nil
+end
+
+EXT.ech = function(c)
+    local aead, plen = 0x0001, ({ 144, 176, 208, 240 })[rnd_int(4) + 1]
+    if c.profile.ech_firefox then
+        aead, plen = ({ 0x0001, 0x0003 })[rnd_int(2) + 1], 239
+    end
+    local d = "\x00" .. bu16(0x0001) .. bu16(aead) .. bcryptorandom(1) ..
+              bu16(32) .. key_share(0x001d) .. bu16(plen) .. bcryptorandom(plen)
     return ext(0xfe0d, d)
 end
 
@@ -427,13 +584,29 @@ end
 EXT.keyshare = function(c)
     local d = ""
     if c.grease then d = bu16(c.grease.group) .. bu16(1) .. "\x00" end
-    if c.kyber then d = d .. bu16(c.kyber) .. bu16(1216) .. mlkem768_pubkey() .. bcryptorandom(32) end
-    d = d .. bu16(0x001d) .. bu16(32) .. bcryptorandom(32)
+    local x25519 = key_share(0x001d)
+    if c.kyber then
+        -- Firefox использует один и тот же ключ X25519 в гибридной и в обычной доле, Chrome и Safari - разные
+        local hybrid_x = c.profile.reuse_x25519 and x25519 or key_share(0x001d)
+        local share
+        if c.kyber == KYBER_GROUP.draft then
+            share = hybrid_x .. mlkem768_pubkey() -- X25519Kyber768Draft00: сначала X25519
+        else
+            share = mlkem768_pubkey() .. hybrid_x -- X25519MLKEM768: сначала ML-KEM
+        end
+        d = d .. bu16(c.kyber) .. bu16(#share) .. share
+    end
+    d = d .. bu16(0x001d) .. bu16(32) .. x25519
+    -- порядок key_share должен совпадать с порядком групп в supported_groups (RFC 8446, 4.2.8)
+    local p384 = (c.curve == CURVE_GROUP.p384)
+    local extra = {}
+    if p384 then extra[1] = CURVE_GROUP.p384 end
     for _, g in ipairs(c.profile.ks_extra or {}) do
-        if g == 0x0017 then
-            d = d .. bu16(g) .. bu16(65) .. p256_pubkey()
-        elseif KS_LEN[g] then
-            d = d .. bu16(g) .. bu16(KS_LEN[g]) .. "\x04" .. bcryptorandom(KS_LEN[g] - 1)
+        if not (p384 and (g == CURVE_GROUP.p256 or g == CURVE_GROUP.p384)) then extra[#extra + 1] = g end
+    end
+    for _, g in ipairs(extra) do
+        if KS_LEN[g] then
+            d = d .. bu16(g) .. bu16(KS_LEN[g]) .. key_share(g)
         end
     end
     return ext(0x0033, bu16(#d) .. d)
@@ -442,8 +615,8 @@ end
 -- Парсеры аргументов
 local function parse_alpn(s)
     local list = {}
-    for proto in s:gmatch("[^,]+") do
-        proto = proto:match("^%s*(.-)%s*$")
+    for item in s:gmatch("[^,]+") do
+        local proto = item:match("^%s*(.-)%s*$")
         if #proto > 0 then
             if #proto > 255 then error("tls_gen: ALPN protocol is longer than 255 bytes") end
             list[#list + 1] = proto
@@ -466,8 +639,8 @@ end
 local function pick_domain(spec)
     spec = spec or "www.google.com"
     local list = {}
-    for d in spec:gmatch("[^,]+") do
-        d = d:match("^%s*(.-)%s*$")
+    for item in spec:gmatch("[^,]+") do
+        local d = item:match("^%s*(.-)%s*$")
         if #d > 0 then list[#list + 1] = d end
     end
     if #list == 0 then error("tls_gen: empty domain") end
@@ -482,12 +655,20 @@ local function parse_kyber(v)
     v = tostring(v):lower()
     if v == "" or v == "1" or v == "mlkem" or v == "true" then return "mlkem" end
     if v == "2" or v == "draft" then return "draft" end
-    if v == "0" or v == "false" or v == "no" or v == "off" then return nil end
+    if v == "0" or v == "false" or v == "no" or v == "off" then return false end -- явное отключение
     error("tls_gen: invalid kyber value '" .. v .. "' (use 1/mlkem or 2/draft)")
 end
 
+local function parse_curve(v)
+    if v == nil then return "p256" end
+    v = tostring(v):lower()
+    if v == "" or v == "p256" or v == "p-256" or v == "secp256r1" then return "p256" end
+    if v == "p384" or v == "p-384" or v == "secp384r1" then return "p384" end
+    error("tls_gen: invalid curve value '" .. v .. "' (use p256 or p384)")
+end
+
 -- Билдер TLS ClientHello
--- opts: domain, fingerprint, tls_ver, kyber ("mlkem"|"draft"), size, alpn, shuffle
+-- opts: domain, fingerprint, tls_ver, kyber ("mlkem"|"draft"|false; nil - как у профиля), curve ("p256"|"p384"), size, alpn, shuffle
 -- возвращает: blob, info
 function build_tls_clienthello(opts)
     opts = opts or {}
@@ -511,19 +692,25 @@ function build_tls_clienthello(opts)
         dlog("tls_gen: kyber ignored, it needs tls_ver=1.3")
         kyber_name = nil
     end
+    if kyber_name == nil and is13 and profile.pq then kyber_name = "mlkem" end
+    kyber_name = kyber_name or nil
+
+    local curve_name = parse_curve(opts.curve)
 
     local grease
     if profile.use_grease then
         local p = grease_pool()
-        grease = { cipher = p[1], group = p[2], vers = p[3], ext1 = p[4], ext2 = p[5] }
+        grease = { cipher = p[1], group = p[2], vers = p[3], ext1 = p[4], ext2 = p[5], sig = p[6] }
     end
 
     local c = {
         profile = profile,
+        is13 = is13,
         domain = domain,
         alpn = parse_alpn(opts.alpn or "h2,http/1.1"),
         grease = grease,
         kyber = kyber_name and KYBER_GROUP[kyber_name] or nil,
+        curve = CURVE_GROUP[curve_name],
     }
 
     local parts = {}
@@ -586,11 +773,26 @@ function build_tls_clienthello(opts)
         end
     end
 
+    if size == 0 and profile.boring_padding then
+        local hs_len = #assemble(exts) - 5
+        if hs_len > 255 and hs_len < 512 then
+            exts = exts .. ext(0x0015, string.rep("\x00", math.max(512 - hs_len - 4, 1)))
+        end
+    end
+
+    -- предупреждения: эти настройки отличают hello от настоящего браузера
+    if profile.pq then
+        if not is13 then dlog("tls_gen: WARNING tls_ver=" .. tls_ver .. " does not look like a modern browser") end
+        if is13 and not kyber_name then dlog("tls_gen: WARNING a modern browser would send X25519MLKEM768") end
+        if curve_name ~= "p256" then dlog("tls_gen: WARNING no browser uses this curve order") end
+        if size > 0 then dlog("tls_gen: WARNING browsers do not pad to an arbitrary size") end
+    end
+
     local blob = assemble(exts)
     if #blob > MTU_WARN then
         dlog("tls_gen: blob is " .. #blob .. " bytes, larger than a typical MSS; it will be fragmented or dropped without IP/TCP-level handling")
     end
-    return blob, { fingerprint = fp, domain = domain, tls_ver = tls_ver, kyber = kyber_name, size = #blob, shuffled = do_shuffle and true or false }
+    return blob, { fingerprint = fp, domain = domain, tls_ver = tls_ver, kyber = kyber_name, curve = curve_name, size = #blob, shuffled = do_shuffle and true or false }
 end
 
 -- Основная функция для --lua-desync
@@ -622,6 +824,7 @@ function fake_tls_clienthello(ctx, desync)
         fingerprint = a.fingerprint,
         tls_ver = a.tls_ver,
         kyber = parse_kyber(a.kyber),
+        curve = a.curve,
         size = size,
         alpn = a.alpn,
         shuffle = shuffle_opt,
@@ -630,7 +833,7 @@ function fake_tls_clienthello(ctx, desync)
     desync[a.blob] = blob
 
     dlog("fake_tls_clienthello: generated blob '" .. a.blob .. "' domain=" .. info.domain .. " browser=" .. info.fingerprint ..
-         " tls_ver=" .. info.tls_ver .. " kyber=" .. tostring(info.kyber) .. " size=" .. info.size)
+         " tls_ver=" .. info.tls_ver .. " kyber=" .. tostring(info.kyber) .. " curve=" .. info.curve .. " size=" .. info.size)
 
     return VERDICT_PASS
 end
